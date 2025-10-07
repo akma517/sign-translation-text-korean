@@ -36,15 +36,11 @@
 
 ### 로컬 실행
 ```bash
-# 1. 저장소 클론
-git clone https://github.com/your-username/sign-translation-text-korean.git
-cd sign-translation-text-korean
-
-# 2. 가상환경 설정
+# 1. 가상환경 설정
 ./setup_env.sh
 source sign_translation_env/bin/activate
 
-# 3. 서버 실행
+# 2. 서버 실행
 python main.py
 ```
 
@@ -132,24 +128,3 @@ sign-translation-text-korean/
 # 개발 모드 (자동 재시작)
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
-
-## 기여 방법
-
-1. 이슈 등록 또는 기능 제안
-2. Fork 후 feature 브랜치 생성
-3. 코드 작성 및 테스트
-4. Pull Request 제출
-
-## 라이선스
-
-MIT License - 자세한 내용은 LICENSE 파일을 참조하세요.
-
-## 문의 및 지원
-
-- 버그 리포트: GitHub Issues
-- 기능 요청: GitHub Discussions
-- 이메일: your-email@example.com
-
----
-
-이 프로젝트는 청각 장애인의 소통 접근성 향상을 목표로 개발되었습니다.
