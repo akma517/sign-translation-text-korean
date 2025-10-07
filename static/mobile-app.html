@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>AI허브 수어 번역</title>
+    <link rel="manifest" href="/static/manifest.json">
+    <meta name="theme-color" content="#3B82F6">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="수어번역">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3B82F6',
+                        secondary: '#10B981',
+                        accent: '#F59E0B'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans KR', sans-serif; }
+        .glass { backdrop-filter: blur(10px); background: rgba(255, 255, 255, 0.1); }
+        .pulse-ring { animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.33); }
+            80%, 100% { opacity: 0; }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div id="app">
+        <!-- 헤더 -->
+        <header class="sticky top-0 z-50 glass border-b border-white/20 px-4 py-3">
+            <div class="flex items-center justify-between max-w-4xl mx-auto">
+                <div class="flex items-center space-x-3">
+                    <div class="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
+                        <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 20 20">
+                            <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-bold text-gray-800">수어 번역</h1>
+                        <p class="text-xs text-gray-600">AI허브 기반</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <div class="flex items-center space-x-1">
+                        <div :class="connectionStatus === 'connected' ? 'bg-green-500' : 'bg-red-500'" 
+                             class="w-2 h-2 rounded-full"></div>
+                        <span class="text-xs text-gray-600">{{ connectionStatus === 'connected' ? '연결됨' : '연결 끊김' }}</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 메인 컨텐츠 -->
+        <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
+            <!-- 카메라 영역 -->
+            <div class="relative">
+                <div class="aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl relative">
+                    <video ref="videoElement" 
+                           class="w-full h-full object-cover" 
+                           autoplay 
+                           muted 
+                           playsinline></video>
+                    
+                    <!-- 카메라 오버레이 -->
+                    <div v-if="!cameraActive" 
+                         class="absolute inset-0 flex items-center justify-center bg-gray-900/80">
+                        <div class="text-center text-white">
+                            <svg class="w-16 h-16 mx-auto mb-4 opacity-50" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 2-4 3 6z"/>
+                            </svg>
+                            <p class="text-lg font-medium">카메라를 시작하세요</p>
+                            <p class="text-sm opacity-75 mt-1">수어를 인식하여 번역합니다</p>
+                        </div>
+                    </div>
+
+                    <!-- 녹화 상태 표시 -->
+                    <div v-if="isRecording" 
+                         class="absolute top-4 left-4 flex items-center space-x-2 bg-red-500 text-white px-3 py-1 rounded-full text-sm">
+                        <div class="w-2 h-2 bg-white rounded-full pulse-ring"></div>
+                        <span>인식 중</span>
+                    </div>
+
+                    <!-- 신뢰도 표시 -->
+                    <div v-if="currentResult.confidence > 0" 
+                         class="absolute top-4 right-4 bg-black/50 text-white px-3 py-1 rounded-full text-sm">
+                        {{ Math.round(currentResult.confidence * 100) }}%
+                    </div>
+                </div>
+
+                <!-- 카메라 컨트롤 -->
+                <div class="flex justify-center mt-4">
+                    <button @click="toggleCamera" 
+                            :class="cameraActive ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-blue-600'"
+                            class="px-8 py-3 text-white rounded-full font-medium transition-all duration-200 shadow-lg">
+                        {{ cameraActive ? '카메라 중지' : '카메라 시작' }}
+                    </button>
+                </div>
+            </div>
+
+            <!-- 번역 결과 -->
+            <div class="space-y-4">
+                <!-- 현재 단어 -->
+                <div class="bg-white rounded-2xl p-6 shadow-lg">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-lg font-semibold text-gray-800">현재 번역</h2>
+                        <span v-if="currentResult.category" 
+                              class="px-3 py-1 bg-primary/10 text-primary rounded-full text-sm font-medium">
+                            {{ currentResult.category }}
+                        </span>
+                    </div>
+                    <div class="text-center py-8">
+                        <p class="text-3xl font-bold text-gray-800 mb-2">
+                            {{ currentResult.text || '수어를 시작하세요' }}
+                        </p>
+                        <div v-if="currentResult.text" class="flex justify-center space-x-4 text-sm text-gray-600">
+                            <span>난이도: {{ currentResult.difficulty || '-' }}</span>
+                            <span>빈도: {{ currentResult.frequency || '-' }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 완성된 문장 -->
+                <div v-if="currentResult.sentence" 
+                     class="bg-gradient-to-r from-secondary to-green-400 rounded-2xl p-6 text-white shadow-lg">
+                    <h3 class="text-lg font-semibold mb-3">완성된 문장</h3>
+                    <p class="text-xl font-medium">{{ currentResult.sentence }}</p>
+                    <div class="flex justify-between items-center mt-4 text-sm opacity-90">
+                        <span>문법 점수: {{ Math.round(currentResult.grammar_score * 100) }}%</span>
+                        <span class="px-2 py-1 bg-white/20 rounded-full">
+                            {{ currentResult.completion_status }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 예측 순위 -->
+                <div v-if="currentResult.top10_predictions && currentResult.top10_predictions.length > 0" 
+                     class="bg-white rounded-2xl p-6 shadow-lg">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-4">예측 순위</h3>
+                    <div class="space-y-2">
+                        <div v-for="(pred, index) in currentResult.top10_predictions.slice(0, 5)" 
+                             :key="index"
+                             class="flex justify-between items-center py-2 px-3 bg-gray-50 rounded-lg">
+                            <span class="font-medium">{{ index + 1 }}. {{ pred[0] }}</span>
+                            <span class="text-sm text-gray-600">{{ Math.round(pred[1] * 100) }}%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 통계 정보 -->
+            <div class="bg-white rounded-2xl p-6 shadow-lg">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">시스템 정보</h3>
+                <div class="grid grid-cols-2 gap-4 text-sm">
+                    <div class="text-center p-3 bg-blue-50 rounded-lg">
+                        <p class="font-semibold text-primary">{{ vocabularyStats.total_vocabulary || 0 }}</p>
+                        <p class="text-gray-600">총 어휘</p>
+                    </div>
+                    <div class="text-center p-3 bg-green-50 rounded-lg">
+                        <p class="font-semibold text-secondary">{{ Object.keys(vocabularyStats.categories || {}).length }}</p>
+                        <p class="text-gray-600">카테고리</p>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- 하단 네비게이션 (모바일) -->
+        <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 py-2 md:hidden">
+            <div class="flex justify-around">
+                <button class="flex flex-col items-center py-2 text-primary">
+                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
+                        <path d="M10.394 2.08a1 1 0 00-.788 0l-7 3a1 1 0 000 1.84L5.25 8.051a.999.999 0 01.356-.257l4-1.714a1 1 0 11.788 1.84L7.667 9.088l1.94.831a1 1 0 00.787 0l7-3a1 1 0 000-1.84l-7-3zM3.31 9.397L5 10.12v4.102a8.969 8.969 0 00-1.05-.174 1 1 0 01-.89-.89 11.115 11.115 0 01.25-3.762zM9.3 16.573A9.026 9.026 0 007 14.935v-3.957l1.818.78a3 3 0 002.364 0l5.508-2.361a11.026 11.026 0 01.25 3.762 1 1 0 01-.89.89 8.968 8.968 0 00-5.35 2.524 1 1 0 01-1.4 0zM6 18a1 1 0 001-1v-2.065a8.935 8.935 0 00-2-.712V17a1 1 0 001 1z"/>
+                    </svg>
+                    <span class="text-xs mt-1">번역</span>
+                </button>
+                <button class="flex flex-col items-center py-2 text-gray-400">
+                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z"/>
+                    </svg>
+                    <span class="text-xs mt-1">설정</span>
+                </button>
+            </div>
+        </nav>
+
+        <!-- 캔버스 (숨김) -->
+        <canvas ref="canvasElement" style="display: none;"></canvas>
+    </div>
+
+    <script>
+        const { createApp, ref, reactive, onMounted, onUnmounted } = Vue;
+
+        createApp({
+            setup() {
+                const videoElement = ref(null);
+                const canvasElement = ref(null);
+                const cameraActive = ref(false);
+                const isRecording = ref(false);
+                const connectionStatus = ref('disconnected');
+                
+                const currentResult = reactive({
+                    text: '',
+                    confidence: 0,
+                    category: '',
+                    difficulty: '',
+                    frequency: '',
+                    sentence: '',
+                    grammar_score: 0,
+                    completion_status: '',
+                    top10_predictions: []
+                });
+
+                const vocabularyStats = reactive({
+                    total_vocabulary: 0,
+                    categories: {}
+                });
+
+                let ws = null;
+                let stream = null;
+
+                const toggleCamera = async () => {
+                    if (cameraActive.value) {
+                        stopCamera();
+                    } else {
+                        await startCamera();
+                    }
+                };
+
+                const startCamera = async () => {
+                    try {
+                        stream = await navigator.mediaDevices.getUserMedia({ 
+                            video: { 
+                                width: { ideal: 1280 },
+                                height: { ideal: 720 },
+                                facingMode: 'user'
+                            } 
+                        });
+                        videoElement.value.srcObject = stream;
+                        cameraActive.value = true;
+                        connectWebSocket();
+                    } catch (err) {
+                        console.error('카메라 접근 오류:', err);
+                        alert('카메라에 접근할 수 없습니다.');
+                    }
+                };
+
+                const stopCamera = () => {
+                    if (stream) {
+                        stream.getTracks().forEach(track => track.stop());
+                        stream = null;
+                    }
+                    cameraActive.value = false;
+                    isRecording.value = false;
+                    if (ws) {
+                        ws.close();
+                    }
+                };
+
+                const connectWebSocket = () => {
+                    ws = new WebSocket('ws://localhost:8000/ws');
+                    
+                    ws.onopen = () => {
+                        connectionStatus.value = 'connected';
+                        startStreaming();
+                    };
+                    
+                    ws.onmessage = (event) => {
+                        const data = JSON.parse(event.data);
+                        
+                        Object.assign(currentResult, {
+                            text: data.translated_text || '',
+                            confidence: data.confidence || 0,
+                            category: data.category || '',
+                            difficulty: data.difficulty || '',
+                            frequency: data.frequency || '',
+                            sentence: data.sentence || '',
+                            grammar_score: data.grammar_score || 0,
+                            completion_status: data.completion_status || '',
+                            top10_predictions: data.top10_predictions || []
+                        });
+
+                        isRecording.value = data.landmarks_detected || false;
+                    };
+                    
+                    ws.onclose = () => {
+                        connectionStatus.value = 'disconnected';
+                        isRecording.value = false;
+                    };
+                    
+                    ws.onerror = (error) => {
+                        console.error('WebSocket 오류:', error);
+                        connectionStatus.value = 'disconnected';
+                    };
+                };
+
+                const startStreaming = () => {
+                    const sendFrame = () => {
+                        if (!cameraActive.value || ws.readyState !== WebSocket.OPEN) return;
+                        
+                        const canvas = canvasElement.value;
+                        const ctx = canvas.getContext('2d');
+                        const video = videoElement.value;
+                        
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        ctx.drawImage(video, 0, 0);
+                        
+                        canvas.toBlob((blob) => {
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                                const base64 = reader.result.split(',')[1];
+                                ws.send(JSON.stringify({ frame: base64 }));
+                            };
+                            reader.readAsDataURL(blob);
+                        }, 'image/jpeg', 0.8);
+                        
+                        setTimeout(sendFrame, 100); // 10 FPS
+                    };
+                    
+                    sendFrame();
+                };
+
+                const loadVocabularyInfo = async () => {
+                    try {
+                        const response = await fetch('/api/vocabulary');
+                        const data = await response.json();
+                        Object.assign(vocabularyStats, data);
+                    } catch (error) {
+                        console.error('어휘 정보 로드 실패:', error);
+                    }
+                };
+
+                onMounted(() => {
+                    loadVocabularyInfo();
+                    
+                    // PWA 서비스 워커 등록
+                    if ('serviceWorker' in navigator) {
+                        navigator.serviceWorker.register('/static/sw.js')
+                            .then(() => console.log('SW 등록 성공'))
+                            .catch(err => console.log('SW 등록 실패:', err));
+                    }
+                });
+
+                onUnmounted(() => {
+                    stopCamera();
+                });
+
+                return {
+                    videoElement,
+                    canvasElement,
+                    cameraActive,
+                    isRecording,
+                    connectionStatus,
+                    currentResult,
+                    vocabularyStats,
+                    toggleCamera
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

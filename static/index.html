@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>실시간 한국 수어 번역</title>
+    <meta charset="UTF-8">
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        #video { width: 640px; height: 480px; border: 3px solid #333; border-radius: 10px; }
+        #result { margin-top: 20px; padding: 20px; background: white; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        #vocabulary-info { margin-top: 20px; padding: 20px; background: white; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .status { margin: 10px 0; font-weight: bold; }
+        .confidence { color: #666; font-size: 0.9em; }
+        .category { color: #007bff; font-weight: bold; margin: 5px 0; }
+        .translation-result { font-size: 1.2em; font-weight: bold; color: #007bff; margin: 10px 0; }
+        .sentence-result { font-size: 1.1em; color: #28a745; margin: 10px 0; padding: 10px; border-left: 4px solid #28a745; }
+        .difficulty { color: #fd7e14; font-weight: bold; margin: 5px 0; }
+        .frequency { color: #6610f2; font-weight: bold; margin: 5px 0; }
+        .grammar-score { color: #20c997; font-weight: bold; margin: 5px 0; }
+        .top10 { color: #28a745; font-size: 0.9em; margin: 5px 0; }
+        h1 { color: #333; text-align: center; }
+        h3 { color: #555; border-bottom: 2px solid #007bff; padding-bottom: 5px; }
+        ul { list-style-type: none; padding: 0; }
+        li { background: #e9ecef; margin: 5px 0; padding: 8px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AI허브 기반 실시간 한국 수어 번역</h1>
+        <p style="text-align: center; color: #666; margin-bottom: 20px;">
+Transformer + LSTM 하이브리드 모델 | 612차원 고급 특징 | 3000+ 어휘
+        </p>
+        
+        <video id="video" autoplay></video>
+    <canvas id="canvas" style="display: none;"></canvas>
+    
+    <div id="result">
+        <div class="status">상태: <span id="status">연결 중...</span></div>
+        <div class="translation-result">번역: <span id="translation">-</span></div>
+        <div class="sentence-result">문장: <span id="sentence">-</span></div>
+        <div class="confidence">신뢰도: <span id="confidence">-</span></div>
+        <div class="category">카테고리: <span id="category">-</span></div>
+        <div class="difficulty">난이도: <span id="difficulty">-</span></div>
+        <div class="frequency">빈도: <span id="frequency">-</span></div>
+        <div class="grammar-score">문법점수: <span id="grammar-score">-</span></div>
+        <div class="top10">예측 순위: <span id="top10">-</span></div>
+    </div>
+    
+    <div id="vocabulary-info">
+        <h3>지원 단어 현황</h3>
+        <div id="vocab-stats"></div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const statusEl = document.getElementById('status');
+        const translationEl = document.getElementById('translation');
+        const sentenceEl = document.getElementById('sentence');
+        const confidenceEl = document.getElementById('confidence');
+        const categoryEl = document.getElementById('category');
+        const difficultyEl = document.getElementById('difficulty');
+        const frequencyEl = document.getElementById('frequency');
+        const grammarScoreEl = document.getElementById('grammar-score');
+        const top10El = document.getElementById('top10');
+        const vocabStatsEl = document.getElementById('vocab-stats');
+
+        let ws;
+        let isStreaming = false;
+
+        // 웹캠 시작
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { width: 640, height: 480 } 
+                });
+                video.srcObject = stream;
+                
+                video.onloadedmetadata = () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    connectWebSocket();
+                };
+            } catch (err) {
+                console.error('카메라 접근 오류:', err);
+                statusEl.textContent = '카메라 접근 실패';
+            }
+        }
+
+        // WebSocket 연결
+        function connectWebSocket() {
+            ws = new WebSocket('ws://localhost:8000/ws');
+            
+            ws.onopen = () => {
+                statusEl.textContent = '연결됨';
+                startStreaming();
+            };
+            
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.translated_text) {
+                    translationEl.textContent = data.translated_text;
+                    sentenceEl.textContent = data.sentence || '-';
+                    confidenceEl.textContent = (data.confidence * 100).toFixed(1) + '%';
+                    categoryEl.textContent = data.category || '-';
+                    difficultyEl.textContent = data.difficulty || '-';
+                    frequencyEl.textContent = data.frequency || '-';
+                    grammarScoreEl.textContent = (data.grammar_score * 100).toFixed(1) + '%';
+                    
+                    if (data.top10_predictions && data.top10_predictions.length > 0) {
+                        const top10Text = data.top10_predictions.slice(0, 5)
+                            .map((pred, idx) => `${idx + 1}. ${pred[0]} (${(pred[1] * 100).toFixed(1)}%)`)
+                            .join(', ');
+                        top10El.textContent = top10Text;
+                    }
+                    
+                    // 문장 완성 시 강조 표시
+                    if (data.completion_status === 'complete') {
+                        sentenceEl.style.backgroundColor = '#d4edda';
+                        sentenceEl.style.color = '#155724';
+                        setTimeout(() => {
+                            sentenceEl.style.backgroundColor = '';
+                            sentenceEl.style.color = '';
+                        }, 2000);
+                    }
+                }
+            };
+            
+            ws.onclose = () => {
+                statusEl.textContent = '연결 끊김';
+                isStreaming = false;
+            };
+            
+            ws.onerror = (error) => {
+                console.error('WebSocket 오류:', error);
+                statusEl.textContent = '연결 오류';
+            };
+        }
+
+        // 프레임 스트리밍
+        function startStreaming() {
+            isStreaming = true;
+            
+            function sendFrame() {
+                if (!isStreaming || ws.readyState !== WebSocket.OPEN) return;
+                
+                ctx.drawImage(video, 0, 0);
+                canvas.toBlob((blob) => {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        const base64 = reader.result.split(',')[1];
+                        ws.send(JSON.stringify({ frame: base64 }));
+                    };
+                    reader.readAsDataURL(blob);
+                }, 'image/jpeg', 0.8);
+                
+                setTimeout(sendFrame, 100); // 10 FPS
+            }
+            
+            sendFrame();
+        }
+
+        // 어휘 정보 로드
+        async function loadVocabularyInfo() {
+            try {
+                const response = await fetch('/api/vocabulary');
+                const data = await response.json();
+                
+                let statsHtml = `<p>총 단어 수: ${data.total_words}개</p>`;
+                statsHtml += '<ul>';
+                for (const [category, count] of Object.entries(data.categories)) {
+                    statsHtml += `<li>${category}: ${count}개</li>`;
+                }
+                statsHtml += '</ul>';
+                
+                vocabStatsEl.innerHTML = statsHtml;
+            } catch (error) {
+                console.error('어휘 정보 로드 실패:', error);
+            }
+        }
+        
+        // 페이지 로드 시 시작
+        startCamera();
+        loadVocabularyInfo();
+    </script>
+    </div>
+</body>
+</html>

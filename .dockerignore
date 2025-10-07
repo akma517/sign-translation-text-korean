@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+sign_translation_env/
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+temp_*
+*.tmp
+
+# Documentation
+README.md
+*.md
+
+# Scripts
+setup_env.sh
+setup_env.bat
+run.sh
+run.bat
+quick_setup.sh
+
+# Large data files
+data/aihub_korean_sign/
+models/pretrained/
