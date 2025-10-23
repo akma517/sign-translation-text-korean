@@ -58,3 +58,7 @@ temp_*
 data/aihub_korean_sign/videos/
 data/aihub_korean_sign/processed/
 models/pretrained/
+
+# scripts
+*.sh
+*.bat

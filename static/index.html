@@ -90,75 +90,113 @@ Transformer + LSTM 하이브리드 모델 | 612차원 고급 특징 | 3000+ 어�
 
         // WebSocket 연결
         function connectWebSocket() {
-            ws = new WebSocket('ws://localhost:8000/ws');
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}/ws`;
+            
+            ws = new WebSocket(wsUrl);
             
             ws.onopen = () => {
-                statusEl.textContent = '연결됨';
+                console.log('WebSocket 연결됨');
+                statusEl.textContent = '연결됨 - 수어를 시작하세요';
                 startStreaming();
             };
             
             ws.onmessage = (event) => {
-                const data = JSON.parse(event.data);
-                if (data.translated_text) {
-                    translationEl.textContent = data.translated_text;
-                    sentenceEl.textContent = data.sentence || '-';
-                    confidenceEl.textContent = (data.confidence * 100).toFixed(1) + '%';
-                    categoryEl.textContent = data.category || '-';
-                    difficultyEl.textContent = data.difficulty || '-';
-                    frequencyEl.textContent = data.frequency || '-';
-                    grammarScoreEl.textContent = (data.grammar_score * 100).toFixed(1) + '%';
+                try {
+                    const data = JSON.parse(event.data);
+                    console.log('받은 데이터:', data);
                     
-                    if (data.top10_predictions && data.top10_predictions.length > 0) {
-                        const top10Text = data.top10_predictions.slice(0, 5)
-                            .map((pred, idx) => `${idx + 1}. ${pred[0]} (${(pred[1] * 100).toFixed(1)}%)`)
-                            .join(', ');
-                        top10El.textContent = top10Text;
+                    if (data.text && data.text.trim() !== '') {
+                        translationEl.textContent = data.text;
+                        translationEl.style.color = '#007bff';
+                        translationEl.style.fontWeight = 'bold';
+                        
+                        sentenceEl.textContent = data.sentence || data.text;
+                        confidenceEl.textContent = (data.confidence * 100).toFixed(1) + '%';
+                        categoryEl.textContent = data.category || '-';
+                        difficultyEl.textContent = data.difficulty || '-';
+                        frequencyEl.textContent = data.frequency || '-';
+                        grammarScoreEl.textContent = (data.grammar_score * 100).toFixed(1) + '%';
+                        
+                        if (data.top10_predictions && data.top10_predictions.length > 0) {
+                            const top10Text = data.top10_predictions.slice(0, 5)
+                                .map((pred, idx) => `${idx + 1}. ${pred[0]} (${(pred[1] * 100).toFixed(1)}%)`)
+                                .join(', ');
+                            top10El.textContent = top10Text;
+                        }
+                        
+                        // 성공적인 번역 시 강조
+                        if (data.confidence > 0.7) {
+                            translationEl.style.backgroundColor = '#d4edda';
+                            setTimeout(() => {
+                                translationEl.style.backgroundColor = '';
+                            }, 1500);
+                        }
+                    } else {
+                        // 빈 결과일 때는 UI 업데이트 안함
+                        if (data.landmarks_detected === false) {
+                            statusEl.textContent = '손을 카메라에 보여주세요';
+                        } else {
+                            statusEl.textContent = '수어 인식 중...';
+                        }
                     }
-                    
-                    // 문장 완성 시 강조 표시
-                    if (data.completion_status === 'complete') {
-                        sentenceEl.style.backgroundColor = '#d4edda';
-                        sentenceEl.style.color = '#155724';
-                        setTimeout(() => {
-                            sentenceEl.style.backgroundColor = '';
-                            sentenceEl.style.color = '';
-                        }, 2000);
-                    }
+                } catch (error) {
+                    console.error('메시지 파싱 오류:', error);
                 }
             };
             
             ws.onclose = () => {
-                statusEl.textContent = '연결 끊김';
+                console.log('WebSocket 연결 종료');
+                statusEl.textContent = '연결 끊김 - 새로고침하세요';
                 isStreaming = false;
             };
             
             ws.onerror = (error) => {
                 console.error('WebSocket 오류:', error);
-                statusEl.textContent = '연결 오류';
+                statusEl.textContent = '연결 오류 - 서버를 확인하세요';
             };
         }
 
         // 프레임 스트리밍
         function startStreaming() {
             isStreaming = true;
+            console.log('프레임 스트리밍 시작');
             
             function sendFrame() {
-                if (!isStreaming || ws.readyState !== WebSocket.OPEN) return;
+                if (!isStreaming || ws.readyState !== WebSocket.OPEN) {
+                    console.log('스트리밍 중단:', isStreaming, ws.readyState);
+                    return;
+                }
                 
-                ctx.drawImage(video, 0, 0);
-                canvas.toBlob((blob) => {
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                        const base64 = reader.result.split(',')[1];
-                        ws.send(JSON.stringify({ frame: base64 }));
-                    };
-                    reader.readAsDataURL(blob);
-                }, 'image/jpeg', 0.8);
+                try {
+                    // 비디오에서 캔버스로 프레임 복사
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    
+                    // JPEG로 압축하여 전송
+                    canvas.toBlob((blob) => {
+                        if (blob && ws.readyState === WebSocket.OPEN) {
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                                try {
+                                    const base64 = reader.result.split(',')[1];
+                                    ws.send(JSON.stringify({ frame: base64 }));
+                                } catch (error) {
+                                    console.error('프레임 전송 오류:', error);
+                                }
+                            };
+                            reader.readAsDataURL(blob);
+                        }
+                    }, 'image/jpeg', 0.7);
+                } catch (error) {
+                    console.error('프레임 처리 오류:', error);
+                }
                 
-                setTimeout(sendFrame, 100); // 10 FPS
+                // 다음 프레임 스케줄링 (5 FPS로 조정)
+                setTimeout(sendFrame, 200);
             }
             
-            sendFrame();
+            // 첫 프레임 전송
+            setTimeout(sendFrame, 1000); // 1초 후 시작
         }
 
         // 어휘 정보 로드
@@ -167,16 +205,24 @@ Transformer + LSTM 하이브리드 모델 | 612차원 고급 특징 | 3000+ 어�
                 const response = await fetch('/api/vocabulary');
                 const data = await response.json();
                 
-                let statsHtml = `<p>총 단어 수: ${data.total_words}개</p>`;
-                statsHtml += '<ul>';
-                for (const [category, count] of Object.entries(data.categories)) {
-                    statsHtml += `<li>${category}: ${count}개</li>`;
+                let statsHtml = `<p>총 단어 수: ${data.total_vocabulary || data.total_words || 0}개</p>`;
+                
+                if (data.categories) {
+                    statsHtml += '<ul>';
+                    for (const [category, count] of Object.entries(data.categories)) {
+                        statsHtml += `<li>${category}: ${count}개</li>`;
+                    }
+                    statsHtml += '</ul>';
                 }
-                statsHtml += '</ul>';
+                
+                if (data.sign_patterns) {
+                    statsHtml += `<p>인식 패턴: ${data.sign_patterns}개</p>`;
+                }
                 
                 vocabStatsEl.innerHTML = statsHtml;
             } catch (error) {
                 console.error('어휘 정보 로드 실패:', error);
+                vocabStatsEl.innerHTML = '<p>어휘 정보를 불러올 수 없습니다.</p>';
             }
         }
         

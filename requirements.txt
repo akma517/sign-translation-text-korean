@@ -10,3 +10,10 @@ scikit-learn==1.3.0
 scipy==1.11.3
 pillow==10.0.1
 requests==2.31.0
+pandas==2.0.3
+protobuf>=3.11,<4
+transformers==4.35.2
+timm==0.9.12
+huggingface-hub==0.19.4
+tokenizers==0.15.0
+accelerate==0.25.0
